@@ -735,6 +735,12 @@ function downloadPackage() {
 
     const el = new DOMParser().parseFromString(previewEl.outerHTML, 'text/html')
 
+    // Trailing-slash redirect for the exported page. Vue strips <script> from component
+    // templates, so it is injected here instead of living in Preview.vue.
+    const slashScript = document.createElement('script')
+    slashScript.textContent = '"http"==window.location.href.substr(0,4)&&"/"!=window.location.href.slice(-1)&&window.location.replace(window.location.href+"/");'
+    el.querySelector('head')!.appendChild(slashScript)
+
     const styleLink = document.createElement('link')
     styleLink.rel = 'stylesheet'
     styleLink.href = './style.min.css'
@@ -813,6 +819,7 @@ function downloadPackage() {
 // Config loading
 let photoSize = 320
 let configLoadedTypes = new Set<string>()
+const dismissedTypes = new Set<string>() // config images the user removed; cleared on refresh
 let configWatcher: ReturnType<typeof setInterval>
 
 function loadConfigColors(colorData: Record<string, string> | null) {
@@ -822,6 +829,64 @@ function loadConfigColors(colorData: Record<string, string> | null) {
       colors[key].color = (colorData && colorData[key]) ? colorData[key] : defaults[key]
     }
   }
+}
+
+// Prefill the form (info fields, contact actions, social/URL actions) from config.json.
+// Runs once per page load so the 3s config poll never overwrites what the user has edited.
+let configPrefilled = false
+const actionKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+function applyConfigAction(key: string, raw: unknown) {
+  if (typeof raw !== 'string' || !raw.trim()) return
+  const k = actionKey(key)
+  const find = (pool: Array<Record<string, any>>) => pool.find((a) => actionKey(a.name) === k)
+  const isPrimary = !!find(availablePrimary) || !!find(primaryActions.value)
+  const isSecondary = !isPrimary && (!!find(availableSecondary) || !!find(secondaryActions.value))
+  if (!isPrimary && !isSecondary) {
+    console.warn(`[config] unknown contact/url key "${key}", skipped`)
+    return
+  }
+  const listName = isPrimary ? 'primaryActions' : 'secondaryActions'
+  const added = isPrimary ? primaryActions : secondaryActions
+  const pool = isPrimary ? availablePrimary : availableSecondary
+  if (!find(added.value)) addAction(listName, find(pool)!.name)
+  const action = find(added.value)!
+
+  // Fix "https:/x" typos, then strip the action's own prefix (e.g. https://facebook.com/)
+  // because the app adds href/hrefEnd back when building links.
+  let value = raw.trim().replace(/^(https?):\/+/i, (_m, p) => `${p.toLowerCase()}://`)
+  if (action.href) {
+    const prefix = String(action.href).toLowerCase()
+    const comparable = value.toLowerCase().replace(/^https:\/\/www\./, 'https://')
+    if (comparable.startsWith(prefix)) {
+      value = value.slice(value.length - (comparable.length - prefix.length))
+    } else if (/^https?:\/\//i.test(value)) {
+      console.warn(`[config] "${key}" must be a ${action.href}… URL or a plain username, skipped`)
+      return
+    }
+  }
+  if (action.hrefEnd && value.endsWith(action.hrefEnd)) value = value.slice(0, -action.hrefEnd.length)
+  action.value = value
+}
+
+function prefillFromConfig(config: any) {
+  if (configPrefilled || !config) return
+  configPrefilled = true
+  for (const [k, v] of Object.entries(config.info ?? {})) {
+    if (k in genInfo && typeof v === 'string' && v.trim() && !genInfo[k]) genInfo[k] = v
+  }
+  for (const section of ['contact', 'url']) {
+    for (const [k, v] of Object.entries(config[section] ?? {})) applyConfigAction(k, v)
+  }
+  // Colors not polled live (header/button colors are handled by loadConfigColors)
+  for (const k of ['mainBg', 'cardBg']) {
+    const v = config.colors?.[k]
+    if (colors[k] && typeof v === 'string' && v.trim()) colors[k].color = v.trim()
+  }
+  const s = config.settings ?? {}
+  if ([1, 2, 3].includes(Number(s.theme))) changeTheme(Number(s.theme))
+  if (typeof s.footerCredit === 'boolean') footerCredit.value = s.footerCredit
+  if (typeof s.hostedURL === 'string' && s.hostedURL.trim()) hostedURL.value = s.hostedURL.trim()
 }
 
 async function loadConfig() {
@@ -835,6 +900,7 @@ async function loadConfig() {
       console.warn(`[config] failed to load ${url}: ${err.message}. Falling back to defaults.`)
       return null
     })
+  prefillFromConfig(config)
   loadConfigColors(config?.colors ?? null)
   photoSize = config?.images?.photo?.size || 320
   await loadConfigImages(config)
@@ -852,8 +918,20 @@ async function loadConfigImages(config: any) {
   for (const type of configLoadedTypes) {
     if (!currentTypes.has(type)) { images[type] = emptyImage(); configLoadedTypes.delete(type) }
   }
+  // config.json: "keepRemovedImages" (default true). When true, an image the user removed
+  // by hand stays removed until the page is refreshed instead of being re-added by the poll.
+  const keepRemoved = config.keepRemovedImages !== false
   for (const [type, entry] of Object.entries(config.images) as [string, any][]) {
     if (!images[type]) continue
+    if (keepRemoved) {
+      if (configLoadedTypes.has(type) && !images[type].url) {
+        dismissedTypes.add(type)
+        configLoadedTypes.delete(type)
+      }
+      if (dismissedTypes.has(type)) continue
+    } else {
+      dismissedTypes.clear()
+    }
     if (entry.base64) {
       if (configLoadedTypes.has(type) && images[type].url) continue
       const mime = `image/${entry.format || 'jpeg'}`

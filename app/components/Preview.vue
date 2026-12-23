@@ -15,25 +15,20 @@
           <meta name="designer" content="Vishnu Raghav" />
           <meta property="og:title" :content="`${getFullname}'s Digital Business Card`" />
           <meta property="twitter:title" :content="`${getFullname}'s Digital Business Card`" />
-          <!-- prettier-ignore -->
-          <script>
-            "http"==window.location.href.substr(0,4)&&"/"!=window.location.href.slice(-1)&&window.location.replace(window.location.href+"/");
-          </script>
-
           <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;800&display=swap" rel="stylesheet" />
           <link v-if="getCssHref" :href="getCssHref" rel="stylesheet" />
           <title>{{ getFullname }}'s Digital Business Card</title>
-          <style>
+          <component is="style">
             #body{ font-family: 'Nunito', sans-serif; } input[type='range']::-moz-range-track { background: none; } input[type='range']::-moz-range-thumb { -moz-appearance: none; width: 1.5rem; height: 1.5rem; border-radius: {{theme === 1? '100%': '0.25rem'}}; border: none; background: {{colors.buttonBg.color}}; z-index: 3; cursor: pointer; } input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 1.5rem; height: 1.5rem; border-radius: {{theme === 1? '100%': '0.25rem'}}; border: none; background: {{colors.buttonBg.color}}; z-index: 3; cursor: pointer; } .closeColor{ {{hasLightBG('mainBg') ? 'filter:invert(1) ':''}} } .topAction { {{ hasLightBG('logoBg') ? 'filter:invert(1) ':''}}} .iconColor{ color:#eee; {{hasLightBG('buttonBg') ? 'filter:invert(1)' : null}} } .cardColor{ {{hasLightBG('cardBg') && 'color:#222 !important'}} } .textColor{ {{hasLightBG('mainBg') ? 'color:#222 !important' : 'color:#eee !important'}} } .seekbarColor{  {{`background:${colors.buttonBg.color}80 !important`}} }
-          </style>
-          <style v-if="theme === 3">
+          </component>
+          <component is="style" v-if="theme === 3">
             #info{ border-left: 0.25rem dashed {{colors.buttonBg.color}} } .section{border-left: 0.25rem solid {{colors.buttonBg.color}}}
-          </style>
-          <style v-if="getCssHref">
+          </component>
+          <component is="style" v-if="getCssHref">
             #body{
             {{genInfo.fontCss && getFontFamily}}
             }
-          </style>
+          </component>
         </head>
         <body id="body">
           <div
